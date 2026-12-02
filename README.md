@@ -9,19 +9,14 @@ It opens full screen like a normal app, and it updates itself whenever you push 
 
 ---
 
-## One-time setup on GitHub
-
-1. **Make the repo public** (only if you're on the free GitHub plan, which can't publish private repos):
-   **Settings → General → Danger Zone → Change visibility → Public**.
-2. **Turn on GitHub Pages:** **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. **Publish it:** **Actions → Deploy to GitHub Pages → Run workflow**.
-   Wait for the green check (about a minute).
-
 ## Put it on your iPhone
 
 1. Open **https://barcode162.github.io/iphone/** in **Safari**.
 2. Tap **Share** (the square with the arrow), then **Add to Home Screen**, then **Add**.
-3. Open **Ripple** from your home screen. It runs full screen.
+3. Open **Ripple** from your home screen. It runs full screen with no browser bars.
+   The iPhone still shows its clock, battery and home bar on top, because websites can't hide those.
+
+GitHub Pages must be set to **Settings → Pages → Source: GitHub Actions**. It already is.
 
 ## How updates reach your phone
 
