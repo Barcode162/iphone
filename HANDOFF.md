@@ -1,6 +1,6 @@
-# Handoff: Mudlark (work in progress)
+# Handoff: Mudlark
 
-The branch `mudlark-wip` holds the game. `main` is live and still forwards the main address to Ripple Classic.
+Mudlark is live on `main` at https://barcode162.github.io/iphone/ and Ripple Classic is at https://barcode162.github.io/iphone/classic/.
 
 ## Done (all on this branch)
 - **Ripple Classic is preserved** at `app/classic/` and is live at https://barcode162.github.io/iphone/classic/ (already on `main`).
@@ -25,10 +25,10 @@ The game boots without errors. Steering a hand onto a find gives the feel cue; d
 ## Next steps
 1. **Dug pits:** checked, they now read clearly as dark pits with finds peeking out. A possible polish: pebbles from the original bed still faintly show inside the pit.
 2. **Tune feel:** dig rate (`DIG_RATE` / `0.03` in `main.js`), silt amount, and ripple busyness from the hands' pushes (`hands.js` `pushes()`).
-3. **Tutorial:** the tip box overlaps the top-left HUD pills, so narrow it or move it down. Step 4 → 5 happens on a combo.
-4. **Game icon:** a new icon for Mudlark (the current one is the old Ripple icon).
+3. **Tutorial:** done (tip narrowed so it clears the HUD). Step 4 to 5 happens on a combo.
+4. **Game icon:** done (gold coin in a creek pit, made by `tests/browser/make-icon.html`).
 5. **Test on a real iPhone:** performance (the render pass has SDF hands, so lower the `dpr` cap in `main.js` `resize()` if needed), and multi-touch.
-6. **Ship:** merge `mudlark-wip` into `main` to make the game live at the main address. Ripple Classic stays at `/classic/`.
+6. **Shipped:** `mudlark-wip` is merged into `main`.
 
 ## Testing locally
 - Logic tests: `npm test`.
