@@ -1,14 +1,23 @@
 # Ripple
 
-You're looking straight down into a dark pond at night, with stones on the bottom.
+You're looking straight down into a creek in the hills, running from the top of the screen to the bottom.
 Tap it, drag through it, press and lift out. That's all it does.
 
 The water follows the real physics of water waves: gravity, surface tension, viscosity and depth.
-Each wave size travels at the speed it would in real water. That's why a tap spreads out into a train of rings,
-and a dragged finger leaves a real wake. Waves bend your view of the stones, and focus light into bright
-moving patterns on the bottom (caustics). A gentle breeze keeps the surface slowly moving even when you're not touching it.
+Each wave size travels at the speed it would in real water, and the current carries everything downstream.
+
+- **The current isn't one solid sheet.** It runs faster over shallow riffles and slower through deep pools.
+  It wanders and curls into eddies that drift downstream. It gets choppy where it's fast and shallow,
+  and water humps over stones close under the surface. Bubbles and foam ride along with it.
+- **The bed is a real stream bed.** It has a winding deeper channel with pools and riffles, and sand with ripple marks in the pools.
+  There's gravel, pebbles, cobbles and boulders of different rock, algae in the shallows, and sunken leaves and twigs.
+- **Depth shows.** Deep water looks darker, greener and softer, and bends your view of the bed more. Shallow water is clear.
+- **The light is dappled.** Sunlight comes down through the leaves overhead, and the waves focus it into bright moving
+  patterns on the bed (caustics). The surface reflects the sky, and sun glints sparkle on the ripples.
+
 Whatever touches the water is as big as your touch on the glass, whether that's a fingertip, a flat thumb or a palm,
-and it follows as that size changes. Lifting off pulls a little water up with it before the hole fills back in.
+and it follows as that size changes. A finger held still makes a wake as the stream flows past it.
+Lifting off pulls a little water up with it before the hole fills back in.
 
 It's a web app: GitHub Pages hosts it, and you add it to your iPhone home screen.
 It opens full screen like a normal app, and it updates itself whenever you push to GitHub.
@@ -39,14 +48,18 @@ All of the app is in **`app/index.html`**. The `SETTINGS` block at the top is th
 
 | Setting | What it changes |
 | --- | --- |
-| `trayWidth` | how many centimetres of water the screen shows. Smaller gives tiny quick ripples; bigger gives longer, slower waves and wakes |
-| `depth` | water depth in centimetres |
+| `width` | how many centimetres of stream the screen shows across |
+| `depth` | average depth in centimetres (pools go deeper, riffles shallower) |
+| `flow` | how fast the water runs down the screen, in centimetres per second |
+| `swirl` | how much the current wanders and eddies (`0` makes it smooth and even) |
+| `rough` | how choppy it gets over shallow stones |
+| `foam` | bubbles and foam carried by the current |
+| `breeze` | a gentle wind on the water |
 | `slowMotion` | `1` is real time, `0.5` is half speed |
 | `fade` | how quickly the water calms down |
-| `breeze` | the gentle wind that keeps the surface moving (`0` is perfectly still) |
-| `light` | how much light falls on the pond (`0` gives the original black screen with only the ripples' reflections) |
-| `caustics` | how strongly waves focus light into bright patterns on the bottom |
-| `stoneSize`, `waterColor` | the stones on the bottom, and the tint the water gives them |
+| `daylight` | `0` gives the original black screen with only the ripples' reflections |
+| `sun`, `caustics`, `clarity` | the dappled sunlight, how strongly waves focus it on the bed, and how clear the water is |
+| `stoneSize` | size of the cobbles on the bed |
 | `touchScale`, `fingerSize` | how big the object in the water is compared with your touch on the glass |
 | `tapStrength`, `dragStrength`, `liftStrength` | how hard it hits the water, pushes while dragging, and pulls water up as it comes out |
 | `bend`, `shine`, `glow`, `color` | how the light looks on the water |
