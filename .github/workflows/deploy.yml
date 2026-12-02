@@ -29,8 +29,12 @@ jobs:
         run: |
           rm -rf _site
           cp -r app _site
-          sed -i "s/__BUILD__/${GITHUB_SHA}/g" _site/index.html
-          echo "{\"version\":\"${GITHUB_SHA}\"}" > _site/version.json
+          # every app (the game at the top, Ripple Classic in classic/) gets the commit id
+          # and its own version.json, which is how each one knows when to update itself
+          find _site -name index.html -exec sed -i "s/__BUILD__/${GITHUB_SHA}/g" {} +
+          for page in $(find _site -name index.html); do
+            echo "{\"version\":\"${GITHUB_SHA}\"}" > "$(dirname "$page")/version.json"
+          done
 
       - uses: actions/configure-pages@v5
 
