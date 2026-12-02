@@ -23,7 +23,7 @@ The branch `mudlark-wip` holds the game. `main` is live and still forwards the m
 The game boots without errors. Steering a hand onto a find gives the feel cue; digging uncovers it; holding still picks it up and shows the reveal card. Silt plumes drift downstream.
 
 ## Next steps
-1. **Make dug pits read clearly on screen.** I had just darkened the pit layers in `scene.js` `underAt()` and hadn't checked the result yet. Run `tests/browser/scene.html`, or the play test approach in the history.
+1. **Dug pits:** checked, they now read clearly as dark pits with finds peeking out. A possible polish: pebbles from the original bed still faintly show inside the pit.
 2. **Tune feel:** dig rate (`DIG_RATE` / `0.03` in `main.js`), silt amount, and ripple busyness from the hands' pushes (`hands.js` `pushes()`).
 3. **Tutorial:** the tip box overlaps the top-left HUD pills, so narrow it or move it down. Step 4 → 5 happens on a combo.
 4. **Game icon:** a new icon for Mudlark (the current one is the old Ripple icon).
