@@ -40,10 +40,22 @@
     display: block;
     touch-action: none;
   }
+  #unsupported {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    color: #666;
+    font: 15px/1.4 -apple-system, system-ui, sans-serif;
+    text-align: center;
+  }
+  #unsupported[hidden] { display: none; }
 </style>
 </head>
 <body>
 <canvas id="water"></canvas>
+<div id="unsupported" hidden>Ripple needs a newer iPhone (iOS 15 or later).</div>
 
 <script>
 'use strict';
@@ -52,21 +64,45 @@
    SETTINGS: change these numbers to change how the water looks and feels.
    ===================================================================== */
 const SETTINGS = {
-  cellSize: 2,          // screen points per water cell (bigger = softer, cheaper ripples)
-  speed: 100,           // simulation steps per second (higher = ripples travel faster)
-  damping: 0.996,       // how long ripples last (closer to 1 = longer, 0.99 = short)
-  stoneSize: 9,         // radius of the "stone" that hits the water, in screen points
-  stoneStrength: 0.9,   // how hard the stone hits the water
-  bounces: 4,           // how many times the water bounces where the stone lands, per second
-                        // (more = rings closer together)
-  splashTime: 0.45,     // how long the splash keeps making new rings, in seconds
-  edgeFade: 24,         // ripples fade out this many cells from the screen edge (0 = they bounce back)
-  bend: 4.0,            // how strongly the waves bend the light
+  // The water follows the real physics of water waves (gravity, surface
+  // tension and viscosity), as if the screen were a shallow tray of water.
+  trayWidth: 40,        // centimetres of water across the screen
+                        // (smaller = tiny quick ripples, bigger = longer, slower waves)
+  depth: 8,             // water depth in centimetres (shallow water slows the longest waves)
+  slowMotion: 1,        // 1 = real time, 0.5 = half speed
+  fade: 1.2,            // how quickly waves calm down (0 = only real water friction)
+
+  // Whatever touches the water. Its size comes from how much of your finger
+  // (or thumb, or palm) is touching the glass, and follows it as that changes.
+  touchScale: 0.45,     // size in the water compared with the size of your touch on the glass
+  fingerSize: 9,        // size to use (radius, in screen points) if the phone doesn't report touch size
+  tapStrength: 1,       // how hard it hits the water when it touches down
+  dragStrength: 1,      // how hard it pushes the water while it stays in
+  liftStrength: 1,      // how much water clings to it and gets pulled up when you lift it out
+
+  // Light on the water
+  bend: 3.0,            // how strongly the waves bend the light
   shine: 1.0,           // brightness of the sharp glints on the waves
   glow: 0.55,           // brightness of the soft light reflected by the waves
   color: [0.62, 0.78, 1.0], // tint of the reflected light (red, green, blue from 0 to 1)
-  sleepAfter: 10,       // seconds without a tap before the app goes idle to save battery
+
+  sleepAfter: 12,       // seconds without touching before the app goes idle to save battery
 };
+
+// Real water (SI units). Change these and it stops behaving like water.
+const WATER = {
+  gravity: 9.81,          // m/s²
+  tension: 0.0728 / 1000, // surface tension ÷ density, m³/s²
+  viscosity: 1.0e-6,      // m²/s
+  density: 1000,          // kg/m³
+};
+const TAP_PRESSURE = 60;   // pascals, the quick jab when a finger lands
+const HOLD_PRESSURE = 14;  // pascals, the steady push while a finger stays in the water
+const PULL_PRESSURE = 30;  // pascals, water clinging to the finger as it comes out
+const TAP_TIME = 0.07;     // seconds the landing jab lasts
+const LIFT_TIME = 0.05;    // seconds for the push to stop when you lift your finger
+const PULL_TIME = 0.09;    // seconds the water clings before letting go
+const SIZE_FOLLOW = 0.04;  // seconds for the water to catch up with a change in touch size
 
 /* =====================================================================
    AUTO-UPDATE: when the app opens (or you come back to it), it checks
@@ -108,35 +144,29 @@ const BUILD = '__BUILD__';
    A flat surface stays pure black; slopes catch a soft reflected glow
    and, where they face the light, a sharp glint.
    ===================================================================== */
-const LIGHT_MAIN = normalize3([-0.22, 0.33, 0.92]); // a little up-left of the screen
-const LIGHT_FILL = normalize3([0.45, -0.30, 0.84]); // dimmer, down-right
-const HALF_MAIN = normalize3([LIGHT_MAIN[0], LIGHT_MAIN[1], LIGHT_MAIN[2] + 1]);
-const HALF_FILL = normalize3([LIGHT_FILL[0], LIGHT_FILL[1], LIGHT_FILL[2] + 1]);
-
-const MAX_STONES = 8; // stones that can be splashing at the same moment
-
 function normalize3(v) {
   const l = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / l, v[1] / l, v[2] / l];
 }
-
-function smoothstep(a, b, x) {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
+const LIGHT_MAIN = normalize3([-0.22, 0.33, 0.92]); // a little up-left of the screen
+const LIGHT_FILL = normalize3([0.45, -0.30, 0.84]); // dimmer, down-right
+const HALF_MAIN = normalize3([LIGHT_MAIN[0], LIGHT_MAIN[1], LIGHT_MAIN[2] + 1]);
+const HALF_FILL = normalize3([LIGHT_FILL[0], LIGHT_FILL[1], LIGHT_FILL[2] + 1]);
+const LIGHT_DIR = normalize3([LIGHT_MAIN[0], LIGHT_MAIN[1], 0]);
+const glslVec = (v) => `vec${v.length}(${v.map((x) => x.toFixed(6)).join(', ')})`;
 
 const GLSL_SHADE = `
 uniform float uBend;
 uniform float uShine;
 uniform float uGlow;
 uniform vec3 uColor;
-const vec3 HALF_MAIN = vec3(${HALF_MAIN.join(',')});
-const vec3 HALF_FILL = vec3(${HALF_FILL.join(',')});
-const vec2 LIGHT_DIR = vec2(${normalize3([LIGHT_MAIN[0], LIGHT_MAIN[1], 0]).slice(0, 2).join(',')});
+const vec3 HALF_MAIN = ${glslVec(HALF_MAIN)};
+const vec3 HALF_FILL = ${glslVec(HALF_FILL)};
+const vec2 LIGHT_DIR = ${glslVec(LIGHT_DIR.slice(0, 2))};
 
-// grad = how much the height changes left->right (x) and bottom->top (y)
-vec3 shade(vec2 grad) {
-  vec3 n = normalize(vec3(-grad * uBend, 1.0));
+// slope = how steep the water is left->right (x) and bottom->top (y)
+vec3 shade(vec2 slope) {
+  vec3 n = normalize(vec3(-slope * uBend, 1.0));
   float tilt = length(n.xy);
   float still = smoothstep(0.015, 0.07, tilt); // 0 on calm water, so it stays pure black
 
@@ -153,37 +183,37 @@ vec3 shade(vec2 grad) {
 }
 `;
 
-function shadeJS(gx, gy, out) {
-  let nx = -gx * SETTINGS.bend, ny = -gy * SETTINGS.bend, nz = 1;
-  const l = Math.hypot(nx, ny, nz);
-  nx /= l; ny /= l; nz /= l;
-  const tilt = Math.hypot(nx, ny);
-  const still = smoothstep(0.015, 0.07, tilt);
-  const ld = normalize3([LIGHT_MAIN[0], LIGHT_MAIN[1], 0]);
-  const facing = tilt > 1e-5 ? ((nx * ld[0] + ny * ld[1]) / tilt) * 0.5 + 0.5 : 0.5;
-  const glow = smoothstep(0.015, 0.4, tilt) * (0.08 + 0.92 * facing * facing);
-  const d1 = Math.max(0, nx * HALF_MAIN[0] + ny * HALF_MAIN[1] + nz * HALF_MAIN[2]);
-  const d2 = Math.max(0, nx * HALF_FILL[0] + ny * HALF_FILL[1] + nz * HALF_FILL[2]);
-  const glint = (Math.pow(d1, 300) + Math.pow(d2, 160) * 0.25) * still * SETTINGS.shine;
-  for (let c = 0; c < 3; c++) {
-    out[c] = Math.sqrt(Math.max(0, SETTINGS.color[c] * glow * SETTINGS.glow + glint));
-  }
+/* =====================================================================
+   THE WATER (WebGL 2)
+
+   The water surface is split into waves of every size and direction
+   (a Fourier transform). Each wave moves at exactly the speed real water
+   gives it: long waves are pulled by gravity, tiny ripples by surface
+   tension, and viscosity calms the smallest ones. That's what makes a
+   moving finger leave a V-shaped wake with fine ripples running ahead,
+   instead of a trail of identical rings.
+
+   The simulated water is a bit bigger than the screen. Waves that leave
+   the screen are soaked up in that hidden border, like open water.
+   ===================================================================== */
+const MAX_PUSHES = 32; // finger samples per frame (5 fingers x 6 samples, plus spare)
+
+function chooseGrid(cssW, cssH) {
+  // The grid sides must be powers of two. The screen covers at most 75% of
+  // each side; the rest is the hidden border.
+  const side = (css) => Math.min(1024, Math.max(64, 2 ** Math.ceil(Math.log2(css / 2.4 / 0.75))));
+  const nx = side(cssW), ny = side(cssH);
+  const cell = Math.max(cssW / (0.75 * nx), cssH / (0.75 * ny)); // screen points per cell
+  const w = cssW / cell, h = cssH / cell;                          // screen size in cells
+  return { nx, ny, cell, w, h, x0: (nx - w) / 2, y0: (ny - h) / 2 };
 }
 
-/* =====================================================================
-   GPU WATER (WebGL 2): the fast path every modern iPhone uses.
-   The water is a grid of cells; each cell stores its height (r) and
-   how fast it is moving up or down (g). Every step, each cell is pulled
-   toward the average of its neighbours, which makes waves spread out.
-   ===================================================================== */
-function createGpuWater(canvas) {
+function createWater(canvas) {
   const gl = canvas.getContext('webgl2', {
     alpha: false, antialias: false, depth: false, stencil: false,
     premultipliedAlpha: false, preserveDrawingBuffer: false,
   });
-  if (!gl) return null;
-  if (!gl.getExtension('EXT_color_buffer_float') &&
-      !gl.getExtension('EXT_color_buffer_half_float')) return null;
+  if (!gl || !gl.getExtension('EXT_color_buffer_float')) return null;
 
   const VERT = `#version 300 es
     in vec2 aPos;
@@ -192,55 +222,128 @@ function createGpuWater(canvas) {
 
   const HEADER = `#version 300 es
     precision highp float;
-    uniform sampler2D uState;
-    uniform vec2 uTexel;
+    precision highp int;
+    precision highp sampler2D;
     in vec2 vUv;
     out vec4 outColor;
+    vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
   `;
 
-  const STEP = HEADER + `
-    uniform float uDamping;
-    uniform float uEdgeFade;
-    uniform vec2 uSize;
-    uniform vec4 uStones[${MAX_STONES}]; // x, y, radius, push (in cells)
-    uniform int uStoneCount;
+  // One stage of a fast Fourier transform, along x or y.
+  const FFT = HEADER + `
+    uniform sampler2D uIn;
+    uniform sampler2D uTwiddle;
+    uniform int uN;        // length of this direction
+    uniform int uHalf;     // half the size of this stage's sub-transforms
+    uniform int uStride;   // twiddle table step for this stage
+    uniform bool uVertical;
+    uniform bool uInverse;
     void main() {
-      vec4 s = texture(uState, vUv);
-      vec2 cell = vUv * uSize;
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      int i = uVertical ? p.y : p.x;
+      int m = uHalf * 2;
+      int e = (i / m) * uHalf + (i % uHalf);
+      int o = e + uN / 2;
+      vec2 a = texelFetch(uIn, uVertical ? ivec2(p.x, e) : ivec2(e, p.y), 0).rg;
+      vec2 b = texelFetch(uIn, uVertical ? ivec2(p.x, o) : ivec2(o, p.y), 0).rg;
+      vec2 t = texelFetch(uTwiddle, ivec2((i % m) * uStride, 0), 0).rg;
+      if (uInverse) t.y = -t.y;
+      outColor = vec4(a + cmul(t, b), 0.0, 1.0);
+    }`;
 
-      // stones pushing the water down / letting it spring back up
-      for (int i = 0; i < ${MAX_STONES}; i++) {
-        if (i >= uStoneCount) break;
-        vec4 st = uStones[i];
-        float d = max(0.0, 1.0 - length(cell - st.xy) / st.z);
-        s.g += (0.5 - 0.5 * cos(d * 3.14159265)) * st.w;
+  // Moves every wave forward in time at its real speed, and adds finger pushes.
+  // The texture holds height + i * vertical speed, so one transform carries both.
+  const EVOLVE = HEADER + `
+    uniform sampler2D uSpec;
+    uniform ivec2 uN;
+    uniform vec2 uDk;          // wavenumber step, radians per metre
+    uniform float uDt;         // seconds of water time to move forward
+    uniform float uDepth;      // metres
+    uniform float uFade;       // extra calming, per second
+    uniform float uKMax;       // finest wave the grid can show
+    uniform vec4 uPush[${MAX_PUSHES}];     // x, y (cells), seconds before the end of this step, pressure x time
+    uniform float uPushSize[${MAX_PUSHES}]; // radius squared of what's pressing, m²
+    uniform int uPushCount;
+    const float G = ${WATER.gravity.toFixed(4)};
+    const float TENSION = ${WATER.tension.toExponential(4)};
+    const float VISCOSITY = ${WATER.viscosity.toExponential(4)};
+    const float DENSITY = ${WATER.density.toFixed(1)};
+    void main() {
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      ivec2 q = (uN - p) % uN;                       // the opposite wave direction
+      vec2 z = texelFetch(uSpec, p, 0).rg;
+      vec2 zq = texelFetch(uSpec, q, 0).rg;
+      zq.y = -zq.y;
+      vec2 H = 0.5 * (z + zq);                       // height
+      vec2 D = 0.5 * (z - zq);
+      vec2 V = vec2(D.y, -D.x);                      // vertical speed
+
+      ivec2 idx = p - uN * ivec2(greaterThanEqual(p, uN / 2));
+      vec2 kv = vec2(idx) * uDk;
+      float k = length(kv);
+      float th = tanh(min(k * uDepth, 9.0)); // (tanh overflows on some GPUs for big inputs; it's 1 there anyway)
+      float w = sqrt((G * k + TENSION * k * k * k) * th); // how fast this wave swings (real water)
+
+      float c = cos(w * uDt), s = sin(w * uDt);
+      vec2 H2 = H * c + V * (w > 1e-4 ? s / w : uDt);
+      vec2 V2 = V * c - H * (w * s);
+
+      // fingers press on the surface (a bigger touch spreads its push over a bigger area)
+      float gain = k * th / DENSITY;
+      if (gain > 0.0) {
+        for (int i = 0; i < ${MAX_PUSHES}; i++) {
+          if (i >= uPushCount) break;
+          vec4 f = uPush[i];
+          float turns = fract(float(idx.x) * f.x / float(uN.x) + float(idx.y) * f.y / float(uN.y));
+          float ph = -6.283185307179586 * turns;
+          vec2 J = -gain * exp(-0.5 * k * k * uPushSize[i]) * f.w * vec2(cos(ph), sin(ph));
+          float tc = cos(w * f.z), ts = sin(w * f.z);
+          H2 += J * (w > 1e-4 ? ts / w : f.z);
+          V2 += J * tc;
+        }
       }
 
-      float avg = (
-        texture(uState, vUv - vec2(uTexel.x, 0.0)).r +
-        texture(uState, vUv + vec2(uTexel.x, 0.0)).r +
-        texture(uState, vUv - vec2(0.0, uTexel.y)).r +
-        texture(uState, vUv + vec2(0.0, uTexel.y)).r) * 0.25;
-      s.g += (avg - s.r) * 2.0;   // pull toward neighbours
-      s.g *= uDamping;            // lose a little energy
-      s.r += s.g;                 // move
-      s.r *= 0.9995;              // slowly settle back to flat
+      // energy loss: water's own viscosity, the fade setting, and nothing finer than the grid
+      float r = k / uKMax;
+      float keep = exp(-(2.0 * VISCOSITY * k * k + uFade + 60.0 * r * r * r * r * r * r) * uDt);
+      H2 *= keep;
+      V2 *= keep;
+      outColor = vec4(H2 + vec2(-V2.y, V2.x), 0.0, 1.0);
+    }`;
 
-      // soak up waves near the screen edge so they don't bounce back
-      float edge = min(min(cell.x, uSize.x - cell.x), min(cell.y, uSize.y - cell.y));
-      float soak = 1.0 - clamp(1.0 - edge / max(uEdgeFade, 0.001), 0.0, 1.0);
-      s.rg *= mix(0.88, 1.0, uEdgeFade > 0.0 ? soak * soak : 1.0);
-      outColor = s;
+  // Back on the water itself: scale the transform and soak up waves in the hidden border.
+  const SOAK = HEADER + `
+    uniform sampler2D uIn;
+    uniform vec4 uRect;        // the screen, in cells: x0, y0, x1, y1
+    uniform float uScale;
+    uniform float uSoak;
+    void main() {
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      vec2 c = vec2(p) + 0.5;
+      vec2 outside = max(max(uRect.xy - c, c - uRect.zw), 0.0) / max(uRect.xy, vec2(1.0));
+      float t = clamp(max(outside.x, outside.y), 0.0, 1.0);
+      outColor = vec4(texelFetch(uIn, p, 0).rg * uScale * exp(-uSoak * t * t), 0.0, 1.0);
+    }`;
+
+  // How steep the water is at each cell, for the lighting.
+  const SLOPE = HEADER + `
+    uniform sampler2D uIn;
+    uniform ivec2 uN;
+    uniform float uInv2Dx;
+    float h(ivec2 p) { return texelFetch(uIn, (p + uN) % uN, 0).r; }
+    void main() {
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      outColor = vec4(
+        (h(p + ivec2(1, 0)) - h(p - ivec2(1, 0))) * uInv2Dx,
+        (h(p + ivec2(0, 1)) - h(p - ivec2(0, 1))) * uInv2Dx, 0.0, 1.0);
     }`;
 
   const RENDER = HEADER + GLSL_SHADE + `
+    uniform sampler2D uSlope;
+    uniform vec4 uView;        // the screen inside the grid, 0..1: x0, y0, x1, y1
     void main() {
-      float l = texture(uState, vUv - vec2(uTexel.x, 0.0)).r;
-      float r = texture(uState, vUv + vec2(uTexel.x, 0.0)).r;
-      float d = texture(uState, vUv - vec2(0.0, uTexel.y)).r;
-      float u = texture(uState, vUv + vec2(0.0, uTexel.y)).r;
-      vec3 col = shade(vec2(r - l, u - d));
-      outColor = vec4(col, 1.0);
+      vec2 slope = texture(uSlope, mix(uView.xy, uView.zw, vUv)).rg;
+      outColor = vec4(shade(slope), 1.0);
     }`;
 
   function compile(type, src) {
@@ -267,12 +370,14 @@ function createGpuWater(canvas) {
     return { p, u };
   }
 
-  let stepProg, renderProg;
+  let prog;
   try {
-    stepProg = makeProgram(STEP);
-    renderProg = makeProgram(RENDER);
+    prog = {
+      fft: makeProgram(FFT), evolve: makeProgram(EVOLVE), soak: makeProgram(SOAK),
+      slope: makeProgram(SLOPE), render: makeProgram(RENDER),
+    };
   } catch (e) {
-    console.warn('Ripple: shader problem, using the simple version.', e);
+    console.warn('Ripple: shader problem.', e);
     return null;
   }
 
@@ -284,86 +389,155 @@ function createGpuWater(canvas) {
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-  function makeTarget(w, h) {
+  function makeTexture(w, h, internal, format, type, filter, data) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data || null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+  function makeTarget(w, h, internal, format, type, filter) {
+    const tex = makeTexture(w, h, internal, format, type, filter);
     const fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    return { tex, fb, ok };
+    return { tex, fb, w, h, ok };
   }
-  function freeTarget(t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
+  function freeTarget(t) { if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); } }
 
-  // Make sure this phone can draw into half-float textures.
-  const probe = makeTarget(4, 4);
-  freeTarget(probe);
-  if (!probe.ok) return null;
+  let grid = null;
+  let pair = [];      // two float textures the transforms bounce between
+  let spec = null;    // which one holds the water right now (as waves)
+  let slopes = null;  // lighting slopes for the screen
+  let twiddle = null;
 
-  let simW = 2, simH = 2;
-  let state = []; // [current, next]
-
-  function pass(prog, toScreen, setUniforms) {
-    gl.useProgram(prog.p);
-    if (toScreen) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-    } else {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, state[1].fb);
-      gl.viewport(0, 0, simW, simH);
-    }
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, state[0].tex);
-    gl.uniform1i(prog.u.uState, 0);
-    gl.uniform2f(prog.u.uTexel, 1 / simW, 1 / simH);
-    if (setUniforms) setUniforms(prog.u);
+  function run(program, target, setUniforms) {
+    gl.useProgram(program.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fb : null);
+    if (target) gl.viewport(0, 0, target.w, target.h);
+    else gl.viewport(0, 0, canvas.width, canvas.height);
+    setUniforms(program.u);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (!toScreen) state.reverse();
   }
+  function bind(u, name, tex, unit) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(u[name], unit);
+  }
+  const other = (t) => (t === pair[0] ? pair[1] : pair[0]);
+
+  function transform(src, inverse) {
+    let cur = src;
+    const nMax = Math.max(grid.nx, grid.ny);
+    for (const vertical of [false, true]) {
+      const n = vertical ? grid.ny : grid.nx;
+      for (let half = 1; half < n; half *= 2) {
+        const dst = other(cur);
+        run(prog.fft, dst, (u) => {
+          bind(u, 'uIn', cur.tex, 0);
+          bind(u, 'uTwiddle', twiddle, 1);
+          gl.uniform1i(u.uN, n);
+          gl.uniform1i(u.uHalf, half);
+          gl.uniform1i(u.uStride, nMax / (half * 2));
+          gl.uniform1i(u.uVertical, vertical ? 1 : 0);
+          gl.uniform1i(u.uInverse, inverse ? 1 : 0);
+        });
+        cur = dst;
+      }
+    }
+    return cur;
+  }
+
+  const pushData = new Float32Array(MAX_PUSHES * 4);
+  const pushSize = new Float32Array(MAX_PUSHES);
 
   return {
     gl,
+    get grid() { return grid; },
+
     resize(cssW, cssH, dpr) {
       canvas.width = Math.max(1, Math.round(cssW * dpr));
       canvas.height = Math.max(1, Math.round(cssH * dpr));
-      simW = Math.max(2, Math.ceil(cssW / SETTINGS.cellSize));
-      simH = Math.max(2, Math.ceil(cssH / SETTINGS.cellSize));
-      state.forEach(freeTarget);
-      state = [makeTarget(simW, simH), makeTarget(simW, simH)];
-    },
-    // One step of the water. stones = [{x, y, radius, push}] in cells from the top-left.
-    step(stones) {
-      const packed = new Float32Array(MAX_STONES * 4);
-      const n = Math.min(stones.length, MAX_STONES);
-      for (let i = 0; i < n; i++) {
-        const st = stones[i];
-        packed.set([st.x, simH - st.y, st.radius, st.push], i * 4);
+      grid = chooseGrid(cssW, cssH);
+      grid.dx = SETTINGS.trayWidth / 100 / grid.w; // metres per cell
+
+      pair.forEach(freeTarget);
+      freeTarget(slopes);
+      if (twiddle) gl.deleteTexture(twiddle);
+      pair = [0, 1].map(() => makeTarget(grid.nx, grid.ny, gl.RG32F, gl.RG, gl.FLOAT, gl.NEAREST));
+      slopes = makeTarget(grid.nx, grid.ny, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR);
+      spec = pair[0];
+
+      const nMax = Math.max(grid.nx, grid.ny);
+      const table = new Float32Array(nMax * 2);
+      for (let j = 0; j < nMax; j++) {
+        table[j * 2] = Math.cos(2 * Math.PI * j / nMax);
+        table[j * 2 + 1] = -Math.sin(2 * Math.PI * j / nMax);
       }
-      pass(stepProg, false, (u) => {
-        gl.uniform1f(u.uDamping, SETTINGS.damping);
-        gl.uniform1f(u.uEdgeFade, SETTINGS.edgeFade);
-        gl.uniform2f(u.uSize, simW, simH);
-        gl.uniform4fv(u['uStones[0]'], packed);
-        gl.uniform1i(u.uStoneCount, n);
-      });
+      twiddle = makeTexture(nMax, 1, gl.RG32F, gl.RG, gl.FLOAT, gl.NEAREST, table);
+      return pair[0].ok && pair[1].ok && slopes.ok;
     },
+
+    // Moves the water forward dt seconds.
+    // pushes = [{x, y, radius, before, amount}]: x, y, radius in grid cells.
+    step(dt, pushes) {
+      const g = grid;
+      const n = Math.min(pushes.length, MAX_PUSHES);
+      for (let i = 0; i < n; i++) {
+        const p = pushes[i];
+        pushData.set([p.x, p.y, p.before, p.amount], i * 4);
+        pushSize[i] = (p.radius * g.dx) ** 2;
+      }
+      const evolved = other(spec);
+      run(prog.evolve, evolved, (u) => {
+        bind(u, 'uSpec', spec.tex, 0);
+        gl.uniform2i(u.uN, g.nx, g.ny);
+        gl.uniform2f(u.uDk, 2 * Math.PI / (g.nx * g.dx), 2 * Math.PI / (g.ny * g.dx));
+        gl.uniform1f(u.uDt, dt);
+        gl.uniform1f(u.uDepth, SETTINGS.depth / 100);
+        gl.uniform1f(u.uFade, SETTINGS.fade);
+        gl.uniform1f(u.uKMax, 0.75 * Math.PI / g.dx);
+        gl.uniform4fv(u['uPush[0]'], pushData);
+        gl.uniform1fv(u['uPushSize[0]'], pushSize);
+        gl.uniform1i(u.uPushCount, n);
+      });
+
+      const water = transform(evolved, true);
+      const soaked = other(water);
+      run(prog.soak, soaked, (u) => {
+        bind(u, 'uIn', water.tex, 0);
+        gl.uniform4f(u.uRect, g.x0, g.y0, g.x0 + g.w, g.y0 + g.h);
+        gl.uniform1f(u.uScale, 1 / (g.nx * g.ny));
+        gl.uniform1f(u.uSoak, 25 * dt);
+      });
+      run(prog.slope, slopes, (u) => {
+        bind(u, 'uIn', soaked.tex, 0);
+        gl.uniform2i(u.uN, g.nx, g.ny);
+        gl.uniform1f(u.uInv2Dx, 1 / (2 * g.dx));
+      });
+      spec = transform(soaked, false);
+    },
+
     render() {
-      pass(renderProg, true, (u) => {
+      const g = grid;
+      run(prog.render, null, (u) => {
+        bind(u, 'uSlope', slopes.tex, 0);
+        gl.uniform4f(u.uView, g.x0 / g.nx, g.y0 / g.ny, (g.x0 + g.w) / g.nx, (g.y0 + g.h) / g.ny);
         gl.uniform1f(u.uBend, SETTINGS.bend);
         gl.uniform1f(u.uShine, SETTINGS.shine);
         gl.uniform1f(u.uGlow, SETTINGS.glow);
         gl.uniform3fv(u.uColor, SETTINGS.color);
       });
     },
+
     clear() {
-      for (const t of state) {
+      for (const t of [...pair, slopes]) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -373,137 +547,127 @@ function createGpuWater(canvas) {
 }
 
 /* =====================================================================
-   SIMPLE WATER (no WebGL 2): same idea, worked out on the CPU. Only
-   used on very old phones, or when you add ?simple to the address.
+   FINGERS: each touch is an object in the water, as big as the part of
+   your finger touching the glass.
+   - Going in: a quick jab pushes the water away (the splash).
+   - Staying in: a steady push, so dragging it ploughs a wake.
+   - Coming out: the push stops, water clings and gets pulled up for a
+     moment, then lets go and rushes back into the hole.
+   If the touch gets bigger or smaller while you hold it, the object in
+   the water changes size with it.
    ===================================================================== */
-function createCpuWater(canvas) {
-  const ctx = canvas.getContext('2d', { alpha: false });
-  if (!ctx) return null;
-  let W = 2, H = 2, h, next, v, img;
-  const rgb = [0, 0, 0];
+const fingers = new Map(); // pointer id -> { x, y, px, py, size, sizeNow, age, liftedAt }
 
-  return {
-    resize(cssW, cssH) {
-      W = Math.max(2, Math.ceil(cssW / SETTINGS.cellSize));
-      H = Math.max(2, Math.ceil(cssH / SETTINGS.cellSize));
-      canvas.width = W;   // the browser smoothly stretches this to fill the screen
-      canvas.height = H;
-      h = new Float32Array(W * H);
-      next = new Float32Array(W * H);
-      v = new Float32Array(W * H);
-      img = ctx.createImageData(W, H);
-    },
-    step(stones) {
-      for (const st of stones) {
-        const r = Math.ceil(st.radius);
-        for (let j = Math.max(0, Math.floor(st.y - r)); j <= Math.min(H - 1, Math.ceil(st.y + r)); j++) {
-          for (let i = Math.max(0, Math.floor(st.x - r)); i <= Math.min(W - 1, Math.ceil(st.x + r)); i++) {
-            const d = Math.max(0, 1 - Math.hypot(i + 0.5 - st.x, j + 0.5 - st.y) / st.radius);
-            v[j * W + i] += (0.5 - 0.5 * Math.cos(d * Math.PI)) * st.push;
-          }
-        }
-      }
-      const damping = SETTINGS.damping, fade = SETTINGS.edgeFade;
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const i = y * W + x, c = h[i];
-          const l = x > 0 ? h[i - 1] : c, r = x < W - 1 ? h[i + 1] : c;
-          const u = y > 0 ? h[i - W] : c, d = y < H - 1 ? h[i + W] : c;
-          let vel = (v[i] + ((l + r + u + d) * 0.25 - c) * 2) * damping;
-          let hn = (c + vel) * 0.9995;
-          if (fade > 0) {
-            const edge = Math.min(x + 0.5, W - x - 0.5, y + 0.5, H - y - 0.5);
-            const soak = 1 - Math.min(1, Math.max(0, 1 - edge / fade));
-            const k = 0.88 + 0.12 * soak * soak;
-            vel *= k; hn *= k;
-          }
-          v[i] = vel;
-          next[i] = hn;
-        }
-      }
-      const t = h; h = next; next = t;
-    },
-    render() {
-      const px = img.data;
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const i = y * W + x;
-          const gx = (x < W - 1 ? h[i + 1] : h[i]) - (x > 0 ? h[i - 1] : h[i]);
-          const gy = (y > 0 ? h[i - W] : h[i]) - (y < H - 1 ? h[i + W] : h[i]); // up minus down
-          shadeJS(gx, gy, rgb);
-          const o = i * 4;
-          px[o] = rgb[0] * 255; px[o + 1] = rgb[1] * 255; px[o + 2] = rgb[2] * 255; px[o + 3] = 255;
-        }
-      }
-      ctx.putImageData(img, 0, 0);
-    },
-    clear() { h.fill(0); next.fill(0); v.fill(0); },
-  };
+// The touch's radius in screen points, or null if the phone doesn't say.
+function touchRadius(e) {
+  const w = e.width || 0, h = e.height || 0;
+  if (e.pointerType === 'mouse' || w < 2 || h < 2) return null;
+  return Math.min(80, Math.max(3, (w + h) / 4 * SETTINGS.touchScale));
+}
+
+function fingerPressure(f, t) {
+  const jab = t < TAP_TIME ? Math.sin(Math.PI * t / TAP_TIME) ** 2 : 0;
+  let hold = Math.min(1, t / TAP_TIME);
+  let pull = 0;
+  if (f.liftedAt !== null) {
+    const s = t - f.liftedAt;
+    hold *= Math.max(0, 1 - s / LIFT_TIME);
+    if (s < PULL_TIME) pull = Math.sin(Math.PI * s / PULL_TIME) ** 2;
+  }
+  return TAP_PRESSURE * SETTINGS.tapStrength * jab
+       + HOLD_PRESSURE * SETTINGS.dragStrength * hold
+       - PULL_PRESSURE * SETTINGS.liftStrength * pull;
+}
+
+// Where each finger pressed during the last dt seconds, sampled along its path.
+function fingerPushes(dt) {
+  const g = water.grid;
+  const pushes = [];
+  for (const [id, f] of fingers) {
+    // Let the size in the water catch up smoothly with the size on the glass.
+    const target = f.size ?? SETTINGS.fingerSize;
+    f.sizeNow = f.sizeNow ?? target;
+    f.sizeNow += (target - f.sizeNow) * (1 - Math.exp(-dt / SIZE_FOLLOW));
+    const radius = f.sizeNow / g.cell; // in cells
+    const area = 2 * Math.PI * radius * radius;
+
+    const dist = Math.hypot(f.x - f.px, f.y - f.py) / g.cell;
+    const n = Math.max(1, Math.min(6, Math.ceil(dist / (radius * 0.5))));
+    for (let j = 0; j < n; j++) {
+      const u = (j + 0.5) / n;
+      const x = f.px + (f.x - f.px) * u;
+      const y = f.py + (f.y - f.py) * u;
+      pushes.push({
+        x: g.x0 + x / g.cell,
+        y: g.y0 + (cssH - y) / g.cell,   // the grid counts up from the bottom
+        radius,
+        before: dt * (1 - u),
+        amount: fingerPressure(f, f.age + dt * u) * (dt / n) * area,
+      });
+    }
+    f.age += dt;
+    f.px = f.x;
+    f.py = f.y;
+    if (f.liftedAt !== null && f.age - f.liftedAt > Math.max(LIFT_TIME, PULL_TIME)) fingers.delete(id);
+  }
+  return pushes;
 }
 
 /* =====================================================================
    APP: input, resizing and the animation loop.
    ===================================================================== */
-let canvas = document.getElementById('water');
+const canvas = document.getElementById('water');
 let water = null;
-let stones = []; // splashes in progress: { x, y, age } with x, y in screen points
 let running = false;
-let lastTime = 0, carry = 0, lastTap = 0;
+let lastTime = 0, lastTouch = 0;
 let cssW = 0, cssH = 0;
 
 function start() {
-  const forceSimple = /[?&]simple\b/.test(location.search);
-  water = forceSimple ? null : createGpuWater(canvas);
+  water = createWater(canvas);
   if (!water) {
-    // A canvas that tried WebGL can't switch to 2D, so swap in a fresh one.
-    const fresh = document.createElement('canvas');
-    fresh.id = 'water';
-    canvas.replaceWith(fresh);
-    canvas = fresh;
-    water = createCpuWater(canvas);
-  } else if (!canvas.dataset.watching) {
+    document.getElementById('unsupported').hidden = false;
+    return;
+  }
+  if (!canvas.dataset.watching) {
     // iOS can take the graphics away while the app is in the background; rebuild when it's back.
     canvas.dataset.watching = '1';
-    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); running = false; }, false);
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); running = false; water = null; }, false);
     canvas.addEventListener('webglcontextrestored', () => { start(); }, false);
   }
   cssW = 0; // force a resize
   fit();
-  water.clear();
-  water.render();
 }
 
 function fit() {
   const w = window.innerWidth, h = window.innerHeight;
   if (w === cssW && h === cssH) return;
   cssW = w; cssH = h;
-  water.resize(w, h, Math.min(window.devicePixelRatio || 1, 2));
+  if (!water.resize(w, h, Math.min(window.devicePixelRatio || 1, 2))) {
+    water = null;
+    document.getElementById('unsupported').hidden = false;
+    return;
+  }
+  water.clear();
   water.render();
 }
 
-function wake() {
-  if (running) return;
-  running = true;
-  lastTime = performance.now();
-  carry = 0;
-  requestAnimationFrame(frame);
+// Moves everything forward dt seconds of real time and draws the result.
+function advance(dt) {
+  fit();
+  if (!water) return;
+  const sim = dt * SETTINGS.slowMotion;
+  water.step(sim, fingerPushes(sim));
+  water.render();
 }
 
 function frame(now) {
   if (!running || !water) return;
-  fit();
-
-  // Run the water at the same speed no matter how fast the screen refreshes.
-  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
-  carry += dt * SETTINGS.speed;
-  const steps = Math.min(12, Math.floor(carry));
-  carry -= Math.floor(carry);
-  for (let i = 0; i < steps; i++) water.step(splashes(1 / SETTINGS.speed));
-  water.render();
+  advance(dt);
 
-  if (now - lastTap > SETTINGS.sleepAfter * 1000) {
-    // Ripples have faded out: wipe the water flat and stop drawing until the next tap.
+  if (fingers.size === 0 && now - lastTouch > SETTINGS.sleepAfter * 1000) {
+    // The water has calmed down: wipe it flat and stop drawing until the next touch.
     water.clear();
     water.render();
     running = false;
@@ -512,36 +676,41 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// How hard each splashing stone pushes on the water during this step.
-// The stone shoves the water down, then it springs back up and bounces a few
-// times, each bounce sending out another ring.
-function splashes(stepTime) {
-  const cell = SETTINGS.cellSize;
-  const out = [];
-  for (const st of stones) {
-    const t = st.age;
-    const fade = Math.exp(-3.5 * t / SETTINGS.splashTime);
-    const push = -Math.cos(2 * Math.PI * SETTINGS.bounces * t) * fade
-               * SETTINGS.stoneStrength * SETTINGS.bounces * 3.2 * stepTime;
-    out.push({ x: st.x / cell, y: st.y / cell, radius: SETTINGS.stoneSize / cell, push });
-    st.age += stepTime;
-  }
-  stones = stones.filter((st) => st.age < SETTINGS.splashTime);
-  return out;
+function wake() {
+  lastTouch = performance.now();
+  if (running || !water) return;
+  running = true;
+  lastTime = lastTouch;
+  requestAnimationFrame(frame);
 }
 
-function tap(x, y) {
-  stones.push({ x, y, age: 0 });
-  if (stones.length > MAX_STONES) stones.shift();
-  lastTap = performance.now();
-  wake();
-}
-
-// Every finger that touches the screen drops a stone where it lands.
 window.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  tap(e.clientX, e.clientY);
+  try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
+  fingers.set(e.pointerId, {
+    x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY,
+    size: touchRadius(e), sizeNow: null, age: 0, liftedAt: null,
+  });
+  wake();
 }, { passive: false });
+
+window.addEventListener('pointermove', (e) => {
+  const f = fingers.get(e.pointerId);
+  if (!f || f.liftedAt !== null) return;
+  f.x = e.clientX;
+  f.y = e.clientY;
+  const size = touchRadius(e);
+  if (size !== null) f.size = size;
+  wake();
+});
+
+function lift(e) {
+  const f = fingers.get(e.pointerId);
+  if (f && f.liftedAt === null) f.liftedAt = f.age;
+  wake();
+}
+window.addEventListener('pointerup', lift);
+window.addEventListener('pointercancel', lift);
 
 // Stop iPhone gestures (zoom, scroll, magnifier, long-press menu) from getting in the way.
 for (const type of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) {

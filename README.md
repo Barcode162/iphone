@@ -1,6 +1,12 @@
 # Ripple
 
-A black screen that ripples like water wherever you tap. That's all it does.
+A black screen of water. Tap it, drag through it, press and lift out. That's all it does.
+
+The water follows the real physics of water waves: gravity, surface tension, viscosity and depth.
+Each wave size travels at the speed it would in real water. That's why a tap spreads out into a train of rings,
+and a dragged finger leaves a real wake. Whatever touches the water is as big as your touch on the glass,
+whether that's a fingertip, a flat thumb or a palm, and it follows as that size changes.
+Lifting off pulls a little water up with it before the hole fills back in.
 
 It's a web app: GitHub Pages hosts it, and you add it to your iPhone home screen.
 It opens full screen like a normal app, and it updates itself whenever you push to GitHub.
@@ -31,16 +37,17 @@ All of the app is in **`app/index.html`**. The `SETTINGS` block at the top is th
 
 | Setting | What it changes |
 | --- | --- |
-| `speed` | how fast ripples travel |
-| `damping` | how long ripples last (closer to 1 = longer) |
-| `stoneSize`, `stoneStrength` | how big and hard each tap hits the water |
-| `bounces`, `splashTime` | how many rings each tap makes |
-| `edgeFade` | ripples fade out near the screen edge (`0` makes them bounce back) |
+| `trayWidth` | how many centimetres of water the screen shows. Smaller gives tiny quick ripples; bigger gives longer, slower waves and wakes |
+| `depth` | water depth in centimetres |
+| `slowMotion` | `1` is real time, `0.5` is half speed |
+| `fade` | how quickly the water calms down |
+| `touchScale`, `fingerSize` | how big the object in the water is compared with your touch on the glass |
+| `tapStrength`, `dragStrength`, `liftStrength` | how hard it hits the water, pushes while dragging, and pulls water up as it comes out |
 | `bend`, `shine`, `glow`, `color` | how the light looks on the water |
 
 ### Test on a computer
 
-- The quickest way is to double-click `app/index.html` to open it in a browser, then click to make ripples.
+- The quickest way is to double-click `app/index.html` to open it in a browser. Click to make ripples, or click and drag.
 - To try it on your phone before you push, run a small server on your computer:
   ```
   python3 -m http.server 8000 --directory app
@@ -55,4 +62,4 @@ Push your change to `main`, wait for the green check on the **Actions** tab, the
 
 - `app/manifest.webmanifest`, `app/apple-touch-icon.png`, `app/icon-*.png`: the home-screen name and icon.
 - `.github/workflows/deploy.yml`: publishes `app/` to GitHub Pages and stamps each build with its commit ID, which is how the app knows when to update.
-- Add `?simple` to the address to force the backup version for old phones without WebGL 2.
+- The app needs WebGL 2 with float textures, which means iOS 15 or later. Older phones show a short message instead.
