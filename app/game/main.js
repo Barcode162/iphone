@@ -5,7 +5,7 @@
    ===================================================================== */
 import { createScene, CREEK } from './scene.js';
 import { createHands } from './hands.js';
-import { newSpot, fitSpot, findsLeft, digAt, settle, dugAt, updateExposure, drawFinds, sparkles, findSize } from './spot.js';
+import { newSpot, fitSpot, spotIsValid, findsLeft, digAt, settle, dugAt, updateExposure, drawFinds, sparkles, findSize, packDig, unpackDig } from './spot.js';
 import { loadGame, saveGame, newGame, recordFind, exportSave, importSave } from './save.js';
 import { GLOVES, currentLuck, bagFull, buyGlove, buyBag, sell } from './economy.js';
 import { ITEM_BY_ID, TIER_BY_ID, tierIndex } from './items.js';
@@ -28,13 +28,14 @@ if (!scene) {
   throw new Error('This device cannot run the water');
 }
 const ctl = createHands();
-let spot = state.spot;
+let spot = null;              // set when the game starts (afterLoad), once the screen is sideways
 let size = { w: 0, h: 0 };
 let dirty = false;
 let revealUntil = 0;
 let lastSave = 0;
 let lastExposure = 0;
 let lastFullBagToast = 0;
+let packedDig = -1;           // which version of the pits is in the save
 let grabbing = null;          // { find, side, progress }
 const pings = [];             // rings where a hand felt something
 const extraPushes = [];       // one-off pushes, e.g. bubbles from a felt find
@@ -53,7 +54,7 @@ const ui = createUI(document.getElementById('ui'), {
   onMoveUpstream() { moveUpstream(); },
   onSetting(key, value) { state.settings[key] = value; if (key === 'sound') sound.setSound(value); if (key === 'tutorial') ui.tutorial(value); dirty = true; },
   onTutorial() { state.settings.tutorial = 0; ui.tutorial(0); },
-  onExport() { return exportSave(state); },
+  onExport() { save(); return exportSave(state); },
   onImport(code) { try { state = importSave(code); afterLoad(); ui.toast('Progress restored'); } catch (e) { ui.toast('That code didn\'t work'); } },
   onReset() { state = newGame(); afterLoad(); ui.close(); },
   onPanel() { sound.tick(); },
@@ -69,11 +70,31 @@ function applyGloves() {
 function afterLoad() {
   sound.setSound(state.settings.sound);
   applyGloves();
-  spot = state.spot;
-  if (spot) { fitSpot(spot, size); scene.makeBed(spot.seed); drawFinds(spot, scene); }
-  else startSpot(1);
+  // a spot an older build broke (finds off the screen) is swapped for a fresh one
+  spot = spotIsValid(state.spot) ? state.spot : null;
+  if (spot) {
+    fitSpot(spot, size);
+    scene.makeBed(spot.seed);
+    scene.clearDig();
+    if (spot.dig) unpackDig(spot.dig, scene.dig, size);   // the pits you'd dug
+    packedDig = scene.dig.version;
+    updateExposure(spot, scene);
+    drawFinds(spot, scene);
+  } else {
+    const n = state.spot?.number;
+    startSpot(Number.isInteger(n) && n > 0 ? n : 1);
+  }
   ui.tutorial(state.settings.tutorial);
   dirty = true;
+}
+
+/** Save now, with the pits you've dug. */
+function save() {
+  if (started && spot && scene.dig && scene.dig.version !== packedDig) {
+    spot.dig = packDig(scene.dig, size);
+    packedDig = scene.dig.version;
+  }
+  saveGame(storage, state);
 }
 
 // ---------- spots ----------
@@ -86,6 +107,8 @@ function startSpot(number) {
   }
   state.spot = spot;
   scene.makeBed(seed);
+  scene.clearDig();
+  packedDig = -1;
   drawFinds(spot, scene);
   dirty = true;
 }
@@ -162,30 +185,69 @@ function setTutorial(step) {
 }
 
 // ---------- input ----------
-let lastPointer = 0;
+// Your thumbs are tracked with touch events. Every touch event lists all the
+// fingers still on the glass, so if a lift never arrives (an iOS system
+// swipe, the app being hidden mid-touch) that hand is let go of at the very
+// next touch instead of staying stuck down. A mouse works too, for testing.
+const nowS = () => performance.now() / 1000;
+const touchId = (t) => 't' + t.identifier;
+function syncTouches(e) {
+  const live = new Set(Array.from(e.touches, touchId));
+  for (const id of ctl.held()) if (typeof id === 'string' && !live.has(id)) ctl.pointerUp(id, nowS());
+}
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  sound.unlock();
+  syncTouches(e);
+  if (ui.isOpen()) return;
+  for (const t of e.changedTouches) ctl.pointerDown(touchId(t), t.clientX, size.h - t.clientY, nowS());
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  for (const t of e.changedTouches) ctl.pointerMove(touchId(t), t.clientX, size.h - t.clientY);
+}, { passive: false });
+// a thumb can lift anywhere, even over a card that popped up while it was down
+for (const type of ['touchend', 'touchcancel']) {
+  window.addEventListener(type, (e) => { syncTouches(e); sound.unlock(); }, { capture: true });
+}
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'mouse') return;
   e.preventDefault();
   sound.unlock();
   if (ui.isOpen()) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
-  ctl.pointerDown(e.pointerId, e.clientX, size.h - e.clientY, performance.now() / 1000);
-}, { passive: false });
-canvas.addEventListener('pointermove', (e) => {
-  ctl.pointerMove(e.pointerId, e.clientX, size.h - e.clientY);
-  lastPointer = performance.now();
+  ctl.pointerDown(e.pointerId, e.clientX, size.h - e.clientY, nowS());
 });
-const up = (e) => ctl.pointerUp(e.pointerId, performance.now() / 1000);
-canvas.addEventListener('pointerup', up);
-canvas.addEventListener('pointercancel', up);
-for (const type of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) {
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') ctl.pointerMove(e.pointerId, e.clientX, size.h - e.clientY);
+});
+const mouseUp = (e) => { if (e.pointerType === 'mouse') ctl.pointerUp(e.pointerId, nowS()); };
+window.addEventListener('pointerup', mouseUp);
+window.addEventListener('pointercancel', mouseUp);
+window.addEventListener('blur', () => ctl.releaseAll(nowS()));
+for (const type of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) {
   canvas.addEventListener(type, (e) => e.preventDefault(), { passive: false });
 }
 
 // ---------- screen size ----------
+// While the phone turns, the screen passes through in-between sizes, so a
+// new size is only used once it has held for a moment. Your pits and finds
+// are stretched to fit a new size, never wiped.
+const SETTLE_MS = 300;
+let pending = null;              // { w, h, since }: a new size, waiting to hold steady
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
-  if (w === size.w && h === size.h) return;
-  if (h > w) return;                       // portrait: the "turn your phone" screen is showing
+  const w = window.innerWidth, h = window.innerHeight, now = performance.now();
+  if (h > w) {                             // portrait: the "turn your phone" screen is showing
+    ctl.releaseAll(nowS());
+    pending = null;
+    return;
+  }
+  if (w === size.w && h === size.h) { pending = null; return; }
+  if (size.w) {
+    if (!pending || pending.w !== w || pending.h !== h) { pending = { w, h, since: now }; return; }
+    if (now - pending.since < SETTLE_MS) return;
+  }
+  pending = null;
   size = { w, h };
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   scene.resize(w, h, dpr);
@@ -328,7 +390,7 @@ function frame(nowMs) {
     ui.update({ findsLeft: findsLeft(spot), combo: ctl.state.combo, comboMult: ctl.state.comboMult });
   }
   if (digging) dirty = true;
-  if (dirty && nowMs - lastSave > 4000) { saveGame(storage, state); lastSave = nowMs; dirty = false; }
+  if (dirty && nowMs - lastSave > 4000) { save(); lastSave = nowMs; dirty = false; }
 }
 
 // ---------- overlay: compass, map marks, grab ring, feel pings ----------
@@ -370,10 +432,10 @@ function drawFx(t) {
 
 // ---------- start ----------
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') saveGame(storage, state);
+  if (document.visibilityState === 'hidden') { ctl.releaseAll(nowS()); save(); }
   last = performance.now();
 });
-window.addEventListener('pagehide', () => saveGame(storage, state));
+window.addEventListener('pagehide', () => { ctl.releaseAll(nowS()); save(); });
 // Wait for a sideways screen before building the creek (the phone may be
 // upright when the app opens), then start. The loop runs either way.
 let started = false;

@@ -27,6 +27,11 @@ export const ARM = {
 const STROKE_START = 90;   // points per second
 const STROKE_END = 45;
 
+/** Where your shoulders are (just below the screen) and how far a hand can reach, for a screen w points wide. */
+export function armReach(w) {
+  return { shoulders: [[w / 2 - 150, -120], [w / 2 + 150, -120]], max: (ARM.upper + ARM.fore) * 0.97 };
+}
+
 function makeHand(side) {
   return {
     side,                    // 'left' | 'right'
@@ -63,8 +68,9 @@ export function createHands() {
 
   function layout(w, h) {
     state.size = { w, h };
-    hands.left.shoulder = [w / 2 - 150, -120];
-    hands.right.shoulder = [w / 2 + 150, -120];
+    const reach = armReach(w);
+    hands.left.shoulder = reach.shoulders[0];
+    hands.right.shoulder = reach.shoulders[1];
     for (const hd of Object.values(hands)) {
       if (hd.pos[0] === 0 && hd.pos[1] === 0) {
         hd.pos = [w / 2 + (hd.side === 'left' ? -150 : 150), h * 0.28];
@@ -80,7 +86,7 @@ export function createHands() {
     t[0] = Math.min(w - 30, Math.max(30, t[0]));
     t[1] = Math.min(h - 30, Math.max(30, t[1]));
     const dx = t[0] - hd.shoulder[0], dy = t[1] - hd.shoulder[1];
-    const d = Math.hypot(dx, dy), max = (ARM.upper + ARM.fore) * 0.97;
+    const d = Math.hypot(dx, dy), max = armReach(w).max;
     if (d > max) { t[0] = hd.shoulder[0] + dx / d * max; t[1] = hd.shoulder[1] + dy / d * max; }
   }
 
@@ -113,6 +119,12 @@ export function createHands() {
       endStroke(hd, now);
       state.events.push({ type: 'handUp', side: hd.side, at: [...hd.pos] });
     }
+  }
+  /** The thumbs currently holding a hand. */
+  const held = () => Object.values(hands).filter((hd) => hd.pointer).map((hd) => hd.pointer.id);
+  /** Let go with both hands (the app was hidden, the phone turned upright...). */
+  function releaseAll(now) {
+    for (const id of held()) pointerUp(id, now);
   }
 
   // --- strokes and techniques ---
@@ -261,5 +273,5 @@ export function createHands() {
     return out;
   }
 
-  return { state, hands, layout, pointerDown, pointerMove, pointerUp, update, digPower, pushes };
+  return { state, hands, layout, pointerDown, pointerMove, pointerUp, held, releaseAll, update, digPower, pushes };
 }

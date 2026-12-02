@@ -399,6 +399,25 @@ const RENDER = COMMON + `
     outColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
   }`;
 
+/**
+ * Copy one dig map into another of a different size. sx, sy: how much the
+ * screen grew (new points / old points), so pits stay where the finds are.
+ * Each map is { w, h, data } in cells of CREEK.digCell points.
+ */
+export function resampleDig(src, dst, sx = dst.w / src.w, sy = dst.h / src.h) {
+  if (src.w === dst.w && src.h === dst.h && sx === 1 && sy === 1) { dst.data.set(src.data); return; }
+  const at = (i, j) => src.data[j * src.w + i];
+  for (let j = 0; j < dst.h; j++) {
+    const y = Math.min(src.h - 1, Math.max(0, (j + 0.5) / sy - 0.5));
+    const j0 = Math.floor(y), j1 = Math.min(src.h - 1, j0 + 1), fy = y - j0;
+    for (let i = 0; i < dst.w; i++) {
+      const x = Math.min(src.w - 1, Math.max(0, (i + 0.5) / sx - 0.5));
+      const i0 = Math.floor(x), i1 = Math.min(src.w - 1, i0 + 1), fx = x - i0;
+      dst.data[j * dst.w + i] = (at(i0, j0) * (1 - fx) + at(i1, j0) * fx) * (1 - fy) + (at(i0, j1) * (1 - fx) + at(i1, j1) * fx) * fy;
+    }
+  }
+}
+
 export function createScene(canvas) {
   const gl = canvas.getContext('webgl2', {
     alpha: false, antialias: false, depth: false, stencil: false,
@@ -484,13 +503,16 @@ export function createScene(canvas) {
     get mpp() { return CREEK.width / size.w; },
     get dig() { return dig; },
 
+    /** Change the screen size. The pits you've dug are kept, stretched to fit (as the finds are). */
     resize(w, h, dpr) {
+      const old = dig, oldSize = size;
       size = { w, h, dpr };
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       water.resize(CREEK.width, CREEK.width * h / w);
       const dw = Math.ceil(w / CREEK.digCell), dh = Math.ceil(h / CREEK.digCell);
-      dig = { w: dw, h: dh, data: new Float32Array(dw * dh), bytes: new Uint8Array(dw * dh), dirty: true };
+      dig = { w: dw, h: dh, data: new Float32Array(dw * dh), bytes: new Uint8Array(dw * dh), dirty: true, version: (old?.version ?? 0) + 1 };
+      if (old) resampleDig(old, dig, w / oldSize.w, h / oldSize.h);
       itemsCanvas.width = Math.round(w * Math.min(dpr, 2));
       itemsCanvas.height = Math.round(h * Math.min(dpr, 2));
       itemsDirty = true;
@@ -525,9 +547,15 @@ export function createScene(canvas) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       bed = { tex, fb, w: bw, h: bh };
       water.setBed(tex, CREEK.shallowest, CREEK.deepest);
+      water.clear();
+    },
+
+    /** Fill in every pit (for a fresh spot). */
+    clearDig() {
       dig.data.fill(0);
       dig.dirty = true;
-      water.clear();
+      dig.version += 1;
+      dig.dirtySettle = false;
     },
 
     /** Water depth (metres) over the natural bed at a point (points, y up). */

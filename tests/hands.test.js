@@ -87,6 +87,21 @@ test('hands stay on screen and within arm\'s reach', () => {
   assert.ok(Math.hypot(hd.pos[0] - hd.shoulder[0], hd.pos[1] - hd.shoulder[1]) <= 205 + 255);
 });
 
+test('letting go of everything frees both hands for the next touch', () => {
+  const r = rig();
+  r.down('t1', 200, 200);
+  r.down('t2', 640, 200);
+  assert.deepEqual(r.ctl.held().sort(), ['t1', 't2']);
+  r.ctl.releaseAll(r.now());
+  assert.deepEqual(r.ctl.held(), []);
+  assert.equal(r.ctl.hands.right.down, false);
+  const R0 = r.ctl.hands.right.pos[0];
+  r.down('t3', 640, 200);
+  r.move('t3', 30, 0, 0.2);
+  r.step(20);
+  assert.ok(r.ctl.hands.right.pos[0] - R0 > 40, 'a new thumb moves the right hand');
+});
+
 test('digging power: only with a thumb down, more for scrapes and combos', () => {
   const r = rig();
   const hd = r.ctl.hands.left;

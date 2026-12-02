@@ -10,7 +10,7 @@ Mudlark is live on `main` at https://barcode162.github.io/iphone/ and Ripple Cla
   - `loot.js`: odds and luck
   - `economy.js`: gloves, bags, selling
   - `save.js`: versioned localStorage save
-- **Tests:** `npm test` runs 17 tests, all passing (catalogue, odds, economy, save, hands).
+- **Tests:** `npm test` runs 23 tests, all passing (catalogue, odds, economy, save, hands, spot).
 - **Scene:** `app/game/scene.js` draws the landscape creek bed per spot, dug pits, uncovered finds, signed-distance-field hands and arms, silt, caustics and sparkles.
 - **Gameplay modules:**
   - `hands.js`: two-thumb relative control, arm reach, scrape/sweep/fan/reach/twin techniques, rhythm combo
@@ -21,6 +21,12 @@ Mudlark is live on `main` at https://barcode162.github.io/iphone/ and Ripple Cla
 
 ## Verified in headless Chromium (844x390)
 The game boots without errors. Steering a hand onto a find gives the feel cue; digging uncovers it; holding still picks it up and shows the reveal card. Silt plumes drift downstream.
+
+## Fixed after the first play test on a phone
+- **Nothing to find:** a save made by the build before the black-screen fix (opened upright) had a spot with no screen size, so every find ended up off the screen for good, and Move upstream never showed. `spotIsValid()` now spots this and starts a fresh spot. `main.js` no longer touches the saved spot before the game starts. On big phones (Pro Max), about 6% of finds were also placed out of arm's reach, so a spot could never be finished. `newSpot()` and `fitSpot()` now keep every find within reach (`canReach()`).
+- **Right hand stuck:** if iOS never delivered a thumb's lift (a system swipe, the app hidden mid-touch), that hand stayed held by a thumb that was gone, and new touches on that side were ignored. Thumbs are now tracked with touch events, and every touch event's list of fingers on the glass lets go of any hand whose finger is gone. Both hands are also let go when the app is hidden or the phone is turned upright.
+- **Turning the phone wiped the pits:** any change in the sideways screen size, and reopening the app, wiped the dig map. Now a new size is used only once it holds for 300 ms, the pits are stretched to fit (`resampleDig()` in `scene.js`), and the pits are saved with the spot (`packDig()`/`unpackDig()`, about 4 KB).
+- Tests: `npm test` now runs 23 (new: `tests/spot.test.js`, plus letting go of the hands).
 
 ## Next steps
 1. **Dug pits:** checked, they now read clearly as dark pits with finds peeking out. A possible polish: pebbles from the original bed still faintly show inside the pit.
