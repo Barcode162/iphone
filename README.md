@@ -1,12 +1,14 @@
 # Ripple
 
-A black screen of water. Tap it, drag through it, press and lift out. That's all it does.
+You're looking straight down into a dark pond at night, with stones on the bottom.
+Tap it, drag through it, press and lift out. That's all it does.
 
 The water follows the real physics of water waves: gravity, surface tension, viscosity and depth.
 Each wave size travels at the speed it would in real water. That's why a tap spreads out into a train of rings,
-and a dragged finger leaves a real wake. Whatever touches the water is as big as your touch on the glass,
-whether that's a fingertip, a flat thumb or a palm, and it follows as that size changes.
-Lifting off pulls a little water up with it before the hole fills back in.
+and a dragged finger leaves a real wake. Waves bend your view of the stones, and focus light into bright
+moving patterns on the bottom (caustics). A gentle breeze keeps the surface slowly moving even when you're not touching it.
+Whatever touches the water is as big as your touch on the glass, whether that's a fingertip, a flat thumb or a palm,
+and it follows as that size changes. Lifting off pulls a little water up with it before the hole fills back in.
 
 It's a web app: GitHub Pages hosts it, and you add it to your iPhone home screen.
 It opens full screen like a normal app, and it updates itself whenever you push to GitHub.
@@ -41,6 +43,10 @@ All of the app is in **`app/index.html`**. The `SETTINGS` block at the top is th
 | `depth` | water depth in centimetres |
 | `slowMotion` | `1` is real time, `0.5` is half speed |
 | `fade` | how quickly the water calms down |
+| `breeze` | the gentle wind that keeps the surface moving (`0` is perfectly still) |
+| `light` | how much light falls on the pond (`0` gives the original black screen with only the ripples' reflections) |
+| `caustics` | how strongly waves focus light into bright patterns on the bottom |
+| `stoneSize`, `waterColor` | the stones on the bottom, and the tint the water gives them |
 | `touchScale`, `fingerSize` | how big the object in the water is compared with your touch on the glass |
 | `tapStrength`, `dragStrength`, `liftStrength` | how hard it hits the water, pushes while dragging, and pulls water up as it comes out |
 | `bend`, `shine`, `glow`, `color` | how the light looks on the water |
