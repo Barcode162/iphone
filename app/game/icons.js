@@ -617,15 +617,21 @@ export function drawIcon(ctx, find, size, { silhouette = false, dirt = 0 } = {})
   ctx.scale(size / 2, size / 2);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (silhouette) {
-    ctx.filter = 'brightness(0) opacity(0.35)';
-  } else {
+  if (!silhouette) {
     ctx.shadowColor = 'rgba(0,0,0,0.35)';
     ctx.shadowBlur = size * 0.06;
     ctx.shadowOffsetY = size * 0.03;
   }
   draw(ctx, hex);
   ctx.restore();
+  if (silhouette) {
+    // a dark shape only (works in every browser, unlike canvas filters)
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = 'rgb(18,22,20)';
+    ctx.fillRect(-size, -size, size * 2, size * 2);
+    ctx.restore();
+  }
   if (dirt > 0 && !silhouette) {
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';

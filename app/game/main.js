@@ -201,6 +201,7 @@ let uiTimer = 0;
 function frame(nowMs) {
   requestAnimationFrame(frame);
   resize();
+  startWhenReady();
   if (!size.w || !spot) return;
   const dt = Math.min(0.05, Math.max(0, (nowMs - last) / 1000));
   last = nowMs;
@@ -373,7 +374,14 @@ document.addEventListener('visibilitychange', () => {
   last = performance.now();
 });
 window.addEventListener('pagehide', () => saveGame(storage, state));
+// Wait for a sideways screen before building the creek (the phone may be
+// upright when the app opens), then start. The loop runs either way.
+let started = false;
+function startWhenReady() {
+  if (started || !size.w) return;
+  started = true;
+  afterLoad();
+}
 resize();
-afterLoad();
 requestAnimationFrame(frame);
 window.mudlark = { get state() { return state; }, scene, ctl, get spot() { return spot; } }; // for testing in the browser console

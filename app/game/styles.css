@@ -39,8 +39,8 @@ button { font: inherit; color: inherit; }
 .hud-btn.full { border-color: #e8705a; color: #ffb4a4; }
 .combo { position: absolute; left: 50%; top: 0; transform: translateX(-50%); font-weight: 800; font-size: 18px; letter-spacing: 0.5px; color: #ffe6a0; text-shadow: 0 2px 10px rgba(0,0,0,0.6); transition: transform 0.15s; }
 .combo.hot { color: #ff9a5a; transform: translateX(-50%) scale(1.15); }
-.upstream { position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); padding: 12px 18px; border-radius: 14px; border: 0; background: var(--accent); color: #2a1e00; font-weight: 800; box-shadow: 0 6px 24px rgba(0,0,0,0.4); transform: translateY(160%); transition: transform 0.35s cubic-bezier(.2,1.4,.4,1); }
-.upstream.show { transform: none; }
+.upstream { opacity: 0; pointer-events: none; position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); padding: 12px 18px; border-radius: 14px; border: 0; background: var(--accent); color: #2a1e00; font-weight: 800; box-shadow: 0 6px 24px rgba(0,0,0,0.4); transform: translateY(160%); transition: transform 0.35s cubic-bezier(.2,1.4,.4,1); }
+.upstream.show { transform: none; opacity: 1; pointer-events: auto; }
 
 /* floating text */
 .pops { position: absolute; inset: 0; overflow: hidden; }
@@ -114,4 +114,4 @@ h3 { margin: 12px 0 8px; font-size: 14px; letter-spacing: 0.3px; }
 .rotate .phone { font-size: 54px; animation: turn 2.4s ease-in-out infinite; }
 @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 .rotate h1 { font-size: 22px; margin: 18px 0 6px; }
-@media (orientation: landscape) { .rotate { display: none; } }
+@media (orientation: landscape) { .rotate:not(#unsupported) { display: none; } }
