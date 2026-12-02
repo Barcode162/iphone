@@ -1,0 +1,42 @@
+# Publishes the app/ folder to GitHub Pages every time you push to main.
+# Your iPhone app loads from GitHub Pages, so it always gets the newest version.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the site and stamp it with this commit's id
+        run: |
+          rm -rf _site
+          cp -r app _site
+          sed -i "s/__BUILD__/${GITHUB_SHA}/g" _site/index.html
+          echo "{\"version\":\"${GITHUB_SHA}\"}" > _site/version.json
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
