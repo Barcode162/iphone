@@ -96,13 +96,16 @@ const WATER = {
   viscosity: 1.0e-6,      // m²/s
   density: 1000,          // kg/m³
 };
-const TAP_PRESSURE = 60;   // pascals, the quick jab when a finger lands
-const HOLD_PRESSURE = 14;  // pascals, the steady push while a finger stays in the water
-const PULL_PRESSURE = 30;  // pascals, water clinging to the finger as it comes out
-const TAP_TIME = 0.07;     // seconds the landing jab lasts
-const LIFT_TIME = 0.05;    // seconds for the push to stop when you lift your finger
-const PULL_TIME = 0.09;    // seconds the water clings before letting go
-const SIZE_FOLLOW = 0.04;  // seconds for the water to catch up with a change in touch size
+// How a touch presses on the water over time.
+const TOUCH = {
+  tapPressure: 60,     // pascals, the quick jab when a finger lands
+  tapTime: 0.07,       // seconds the landing jab lasts
+  holdPressure: 14,    // pascals, the steady push while a finger stays in the water
+  liftTime: 0.015,     // seconds for the push to stop when you lift your finger
+  pullPressure: 14,    // pascals, water clinging to the finger as it comes out
+  pullTime: 0.03,      // seconds the water clings before letting go
+  sizeFollow: 0.04,    // seconds for the water to catch up with a change in touch size
+};
 
 /* =====================================================================
    AUTO-UPDATE: when the app opens (or you come back to it), it checks
@@ -566,17 +569,17 @@ function touchRadius(e) {
 }
 
 function fingerPressure(f, t) {
-  const jab = t < TAP_TIME ? Math.sin(Math.PI * t / TAP_TIME) ** 2 : 0;
-  let hold = Math.min(1, t / TAP_TIME);
+  const jab = t < TOUCH.tapTime ? Math.sin(Math.PI * t / TOUCH.tapTime) ** 2 : 0;
+  let hold = Math.min(1, t / TOUCH.tapTime);
   let pull = 0;
   if (f.liftedAt !== null) {
     const s = t - f.liftedAt;
-    hold *= Math.max(0, 1 - s / LIFT_TIME);
-    if (s < PULL_TIME) pull = Math.sin(Math.PI * s / PULL_TIME) ** 2;
+    hold *= Math.max(0, 1 - s / TOUCH.liftTime);
+    if (s < TOUCH.pullTime) pull = Math.sin(Math.PI * s / TOUCH.pullTime) ** 2;
   }
-  return TAP_PRESSURE * SETTINGS.tapStrength * jab
-       + HOLD_PRESSURE * SETTINGS.dragStrength * hold
-       - PULL_PRESSURE * SETTINGS.liftStrength * pull;
+  return TOUCH.tapPressure * SETTINGS.tapStrength * jab
+       + TOUCH.holdPressure * SETTINGS.dragStrength * hold
+       - TOUCH.pullPressure * SETTINGS.liftStrength * pull;
 }
 
 // Where each finger pressed during the last dt seconds, sampled along its path.
@@ -587,7 +590,7 @@ function fingerPushes(dt) {
     // Let the size in the water catch up smoothly with the size on the glass.
     const target = f.size ?? SETTINGS.fingerSize;
     f.sizeNow = f.sizeNow ?? target;
-    f.sizeNow += (target - f.sizeNow) * (1 - Math.exp(-dt / SIZE_FOLLOW));
+    f.sizeNow += (target - f.sizeNow) * (1 - Math.exp(-dt / TOUCH.sizeFollow));
     const radius = f.sizeNow / g.cell; // in cells
     const area = 2 * Math.PI * radius * radius;
 
@@ -608,7 +611,7 @@ function fingerPushes(dt) {
     f.age += dt;
     f.px = f.x;
     f.py = f.y;
-    if (f.liftedAt !== null && f.age - f.liftedAt > Math.max(LIFT_TIME, PULL_TIME)) fingers.delete(id);
+    if (f.liftedAt !== null && f.age - f.liftedAt > Math.max(TOUCH.liftTime, TOUCH.pullTime)) fingers.delete(id);
   }
   return pushes;
 }
