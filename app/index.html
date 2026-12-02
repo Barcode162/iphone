@@ -2,12 +2,50 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Ripple</title>
-<meta name="theme-color" content="#000000">
-<!-- Temporary: the new game is on its way. Until then this address opens Ripple Classic. -->
-<script>location.replace('classic/' + location.search);</script>
-<style>html,body{background:#000;margin:0;height:100%}</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Mudlark</title>
+<meta name="theme-color" content="#0b0f0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mudlark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="game/styles.css?v=__BUILD__">
 </head>
-<body></body>
+<body>
+<canvas id="creek"></canvas>
+<canvas id="fx"></canvas>
+<div id="ui"></div>
+<div class="rotate"><div><div class="phone">📱</div><h1>Turn your phone sideways</h1><p class="muted">Mudlark is played with a thumb on each side.</p></div></div>
+<div id="unsupported" class="rotate hidden"><div><h1>This phone can't run Mudlark</h1><p class="muted">It needs iOS 15 or later.</p></div></div>
+
+<script>
+/* AUTO-UPDATE: when the app opens (or you come back to it), check GitHub Pages
+   for a newer version and reload if there is one. The deploy workflow fills in
+   BUILD below with the commit id. */
+const BUILD = '__BUILD__';
+(function autoUpdate() {
+  if (BUILD.indexOf('__') === 0) return; // a local copy, not the deployed app
+  async function check() {
+    try {
+      const res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const latest = (await res.json()).version;
+      if (!latest || latest === BUILD) return;
+      let tried = null;
+      try { tried = sessionStorage.getItem('mudlark-update'); } catch (e) {}
+      if (tried === latest) return;
+      try { sessionStorage.setItem('mudlark-update', latest); } catch (e) {}
+      location.replace(location.pathname + '?v=' + latest.slice(0, 12));
+    } catch (e) {}
+  }
+  check();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) check(); });
+})();
+</script>
+<script type="module" src="game/main.js?v=__BUILD__"></script>
+</body>
 </html>

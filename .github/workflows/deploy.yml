@@ -32,6 +32,9 @@ jobs:
           # every app (the game at the top, Ripple Classic in classic/) gets the commit id
           # and its own version.json, which is how each one knows when to update itself
           find _site -name index.html -exec sed -i "s/__BUILD__/${GITHUB_SHA}/g" {} +
+          # stamp every module import with the commit id too, so a phone never mixes
+          # freshly updated files with stale cached ones
+          find _site -name '*.js' -exec sed -E -i "s#(from '[^']+\.js)'#\1?v=${GITHUB_SHA}'#g" {} +
           for page in $(find _site -name index.html); do
             echo "{\"version\":\"${GITHUB_SHA}\"}" > "$(dirname "$page")/version.json"
           done

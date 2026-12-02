@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#20262a}</style></head>
+<body><canvas id="c" width="1000" height="1000"></canvas>
+<script type="module">
+// Draws every item's icon in a 10 x 10 grid, with its tier colour underneath.
+import { ITEMS, TIER_BY_ID } from '../../app/game/items.js';
+import { drawIcon } from '../../app/game/icons.js';
+const ctx = document.getElementById('c').getContext('2d');
+const errors = [];
+ITEMS.forEach((item, i) => {
+  const x = (i % 10) * 100 + 50, y = Math.floor(i / 10) * 100 + 46;
+  ctx.fillStyle = TIER_BY_ID[item.tier].color; ctx.globalAlpha = 0.25;
+  ctx.fillRect(x - 48, y - 44, 96, 96); ctx.globalAlpha = 1;
+  try {
+    ctx.save(); ctx.translate(x, y); drawIcon(ctx, { itemId: item.id }, 70); ctx.restore();
+  } catch (e) { errors.push(item.id + ': ' + e.message); ctx.restore(); }
+  ctx.fillStyle = '#fff'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(item.name.slice(0, 18), x, y + 48);
+});
+window.iconErrors = errors;
+document.title = 'READY';
+</script></body></html>

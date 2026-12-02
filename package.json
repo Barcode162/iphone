@@ -1,0 +1,10 @@
+{
+  "name": "mudlark",
+  "private": true,
+  "type": "module",
+  "description": "Mudlark: dig for treasure in a real-physics creek. Static web app in app/, no build step.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "python3 -m http.server 8000 --directory app"
+  }
+}
